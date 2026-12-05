@@ -1,6 +1,6 @@
 import { Check, Copy, ExternalLink, Mail, MessageCircle, Share2, Smartphone } from 'lucide-react'
 import { useState } from 'react'
-import { getPublicWebOrigin, isLocalOfflineMode } from '../api.js'
+import { buildShareUrl, isLocalOfflineMode } from '../api.js'
 import { isNativeApp, shareNative } from '../native.js'
 
 export default function ShareBar({
@@ -12,9 +12,7 @@ export default function ShareBar({
   const [copied, setCopied] = useState(false)
   const localMode = isLocalOfflineMode()
 
-  const origin = getPublicWebOrigin()
-  const path = mode === 'results' ? `/r/${slug}` : `/v/${slug}`
-  const fullUrl = `${origin}${path}`
+  const fullUrl = buildShareUrl(slug, mode)
 
   const shareText =
     mode === 'results'

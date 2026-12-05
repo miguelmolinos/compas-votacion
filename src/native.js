@@ -31,11 +31,17 @@ export async function initNativeBridge({ onDeepLinkRoute, onHardwareBack }) {
     }
     await SplashScreen.hide().catch(() => {})
 
-    // Deep links: https://tu-dominio.com/v/slug or /r/slug -> navigate inside SPA
+    // Deep links: https://tu-dominio.com/v/slug, /r/slug, or #/v/slug -> navigate inside SPA
     const urlListener = await App.addListener('appUrlOpen', ({ url }) => {
       try {
         const parsed = new URL(url)
-        if (parsed.pathname && (parsed.pathname.startsWith('/v/') || parsed.pathname.startsWith('/r/'))) {
+        const hashPath = parsed.hash ? parsed.hash.replace(/^#/, '') : ''
+        if (hashPath.startsWith('/v/') || hashPath.startsWith('/r/')) {
+          onDeepLinkRoute?.(hashPath)
+        } else if (
+          parsed.pathname &&
+          (parsed.pathname.startsWith('/v/') || parsed.pathname.startsWith('/r/'))
+        ) {
           onDeepLinkRoute?.(parsed.pathname)
         }
       } catch {

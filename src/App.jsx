@@ -1,12 +1,19 @@
 import { useCallback, useEffect, useState } from 'react'
-import { isLocalOfflineMode } from './api.js'
+import { getBackendMode, usesHashRouting } from './api.js'
 import Header from './components/Header.jsx'
 import HomeView from './components/HomeView.jsx'
 import PollView from './components/PollView.jsx'
 import { initNativeBridge } from './native.js'
 
-function parseRoute(pathname) {
-  const clean = pathname.replace(/\/+$/, '') || '/'
+function parseRoute(pathOrHash) {
+  const base = (import.meta.env.BASE_URL || '/').replace(/\/+$/, '')
+  let normalized = pathOrHash || '/'
+  if (normalized.startsWith('#')) {
+    normalized = normalized.slice(1) || '/'
+  } else if (base && normalized.startsWith(base)) {
+    normalized = normalized.slice(base.length) || '/'
+  }
+  const clean = normalized.replace(/\/+$/, '') || '/'
   const voteMatch = clean.match(/^\/v\/([^/]+)$/)
   if (voteMatch) return { page: 'poll', slug: decodeURIComponent(voteMatch[1]) }
 
@@ -16,22 +23,33 @@ function parseRoute(pathname) {
   return { page: 'home', slug: null }
 }
 
+function getCurrentRoute() {
+  if (window.location.hash && window.location.hash.startsWith('#/')) {
+    return parseRoute(window.location.hash)
+  }
+  return parseRoute(window.location.pathname)
+}
+
 export default function App() {
-  const [route, setRoute] = useState(() => parseRoute(window.location.pathname))
+  const [route, setRoute] = useState(() => getCurrentRoute())
   const [activePollMeta, setActivePollMeta] = useState(null)
   const [hasTiebreak, setHasTiebreak] = useState(false)
 
   useEffect(() => {
-    const onPopState = () => {
-      const next = parseRoute(window.location.pathname)
+    const onRouteChange = () => {
+      const next = getCurrentRoute()
       setRoute(next)
       if (next.page === 'home') {
         setActivePollMeta(null)
         setHasTiebreak(false)
       }
     }
-    window.addEventListener('popstate', onPopState)
-    return () => window.removeEventListener('popstate', onPopState)
+    window.addEventListener('popstate', onRouteChange)
+    window.addEventListener('hashchange', onRouteChange)
+    return () => {
+      window.removeEventListener('popstate', onRouteChange)
+      window.removeEventListener('hashchange', onRouteChange)
+    }
   }, [])
 
   useEffect(() => {
@@ -46,7 +64,12 @@ export default function App() {
   }, [route.page, activePollMeta?.title])
 
   const navigate = useCallback((path) => {
-    if (window.location.pathname !== path) {
+    if (usesHashRouting()) {
+      const targetHash = path === '/' ? '#/' : `#${path}`
+      if (window.location.hash !== targetHash) {
+        window.location.hash = targetHash
+      }
+    } else if (window.location.pathname !== path) {
       window.history.pushState({}, '', path)
     }
     const next = parseRoute(path)
@@ -63,7 +86,7 @@ export default function App() {
     initNativeBridge({
       onDeepLinkRoute: (path) => navigate(path),
       onHardwareBack: () => {
-        if (window.location.pathname !== '/') {
+        if (getCurrentRoute().page !== 'home') {
           navigate('/')
           return true
         }
@@ -79,6 +102,14 @@ export default function App() {
     setActivePollMeta(poll)
     setHasTiebreak(Boolean(tiebreakExists))
   }, [])
+
+  const backendMode = getBackendMode()
+  const footerStorageLabel =
+    backendMode === 'firestore'
+      ? 'Firebase Firestore · Sincronizado en la nube'
+      : backendMode === 'local'
+        ? 'Modo local en dispositivo · Sin registro'
+        : 'Persistencia SQLite · Sin registro'
 
   return (
     <div className="app-shell">
@@ -112,7 +143,7 @@ export default function App() {
             <strong>Compás</strong> · Votación ciega, sin autovoto y con auditoría verificable para bandas.
           </span>
           <span className="mono" style={{ fontSize: '0.76rem' }}>
-            {isLocalOfflineMode() ? 'Modo local en dispositivo · Sin registro' : 'Persistencia SQLite · Sin registro'}
+            {footerStorageLabel}
           </span>
         </div>
       </footer>

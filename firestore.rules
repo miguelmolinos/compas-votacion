@@ -1,0 +1,234 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model — Compás Band Voting App
+// ===============================================================
+//
+// Architecture:
+//   Compás is an intentionally passwordless, no-registration ("sin registro")
+//   share-by-link voting app for small bands (2–25 members) running on the
+//   Firebase Spark plan (no Cloud Functions, no Firebase Authentication).
+//   All state for a poll lives in a single document at `polls/{slug}` so
+//   every phase transition executes atomically via Firestore `runTransaction`.
+//
+// Collection: polls
+// Document ID: {slug} (matches `slug` field, 1..64 chars)
+// Allowed & Required Fields (exact set of 18 keys):
+//   - id: string (1..64 chars, required, immutable)
+//   - slug: string (1..64 chars, == document ID, required, immutable)
+//   - title: string (2..100 chars, required, immutable)
+//   - description: string (0..400 chars, required, immutable)
+//   - member_count: int (2..25, required, immutable)
+//   - proposals_per_member: int (1..10, required, immutable)
+//   - rank_count: int (1..240 and <= (member_count - 1) * proposals_per_member, required, immutable)
+//   - winners_count: int (1..249 and < member_count * proposals_per_member, required, immutable)
+//   - status: string in ['proposals', 'voting', 'tiebreak_pending', 'tiebreak', 'completed'] (required)
+//   - is_demo: int in [0, 1] (required, immutable)
+//   - created_at: string (10..40 chars, ISO-8601 date/datetime, required, immutable)
+//   - completed_at: null or string (10..40 chars, ISO-8601 date/datetime; non-null iff status == 'completed')
+//   - members: list (exact size == member_count, required)
+//   - songs: list (size <= 250 and <= member_count * proposals_per_member, required; frozen after 'proposals')
+//   - ballots: list (size <= 6000 and <= member_count * rank_count, required; frozen after 'voting')
+//   - tiebreak_rounds: list (size <= 20, required)
+//   - tiebreak_ballots: list (size <= 6000, required)
+//   - tiebreak_submissions: list (size <= 500, required)
+//
+// Client Access Patterns:
+//   - getDoc(doc(db, 'polls', slug))
+//   - query(collection(db, 'polls'), orderBy('created_at', 'desc'), limit(20))
+//   - setDoc(doc(db, 'polls', slug), pollDoc)
+//   - runTransaction updating active polls (status != 'completed')
+//   - Deletes are strictly forbidden.
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidStringLength(value, minLen, maxLen) {
+      return value is string &&
+             value.size() >= minLen &&
+             value.size() <= maxLen;
+    }
+
+    function isValidIntRange(value, minVal, maxVal) {
+      return value is int &&
+             value >= minVal &&
+             value <= maxVal;
+    }
+
+    function isValidList(value, maxSize) {
+      return value is list && value.size() <= maxSize;
+    }
+
+    // Validates ISO-8601 date or datetime strings (10..40 chars)
+    function isValidTimestampString(value) {
+      return isValidStringLength(value, 10, 40) &&
+             value.matches('^\\d{4}-\\d{2}-\\d{2}([T ]\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,6})?(Z|[+-]\\d{2}:\\d{2})?)?$');
+    }
+
+    // ===============================================================
+    // Domain Validators — Polls
+    // ===============================================================
+
+    function pollKeys() {
+      return [
+        'id',
+        'slug',
+        'title',
+        'description',
+        'member_count',
+        'proposals_per_member',
+        'rank_count',
+        'winners_count',
+        'status',
+        'is_demo',
+        'created_at',
+        'completed_at',
+        'members',
+        'songs',
+        'ballots',
+        'tiebreak_rounds',
+        'tiebreak_ballots',
+        'tiebreak_submissions'
+      ];
+    }
+
+    function pollImmutableFields() {
+      return [
+        'id',
+        'slug',
+        'title',
+        'description',
+        'member_count',
+        'proposals_per_member',
+        'rank_count',
+        'winners_count',
+        'is_demo',
+        'created_at'
+      ];
+    }
+
+    function isValidPollStatus(status) {
+      return status is string &&
+             status in ['proposals', 'voting', 'tiebreak_pending', 'tiebreak', 'completed'];
+    }
+
+    // Master validator invoked on BOTH create and update
+    function isValidPoll(data, slug) {
+      return hasRequiredFields(data, pollKeys()) &&
+             hasOnlyAllowedFields(data, pollKeys()) &&
+             isValidStringLength(data.id, 1, 64) &&
+             isValidStringLength(data.slug, 1, 64) &&
+             data.slug == slug &&
+             isValidStringLength(data.title, 2, 100) &&
+             isValidStringLength(data.description, 0, 400) &&
+             isValidIntRange(data.member_count, 2, 25) &&
+             isValidIntRange(data.proposals_per_member, 1, 10) &&
+             isValidIntRange(data.rank_count, 1, 240) &&
+             data.rank_count <= (data.member_count - 1) * data.proposals_per_member &&
+             isValidIntRange(data.winners_count, 1, 249) &&
+             data.winners_count < data.member_count * data.proposals_per_member &&
+             isValidPollStatus(data.status) &&
+             (data.is_demo is int && (data.is_demo == 0 || data.is_demo == 1)) &&
+             isValidTimestampString(data.created_at) &&
+             (
+               (data.status == 'completed' && isValidTimestampString(data.completed_at)) ||
+               (data.status != 'completed' && data.completed_at == null)
+             ) &&
+             (data.members is list && data.members.size() == data.member_count) &&
+             isValidList(data.songs, 250) &&
+             data.songs.size() <= data.member_count * data.proposals_per_member &&
+             isValidList(data.ballots, 6000) &&
+             data.ballots.size() <= data.member_count * data.rank_count &&
+             isValidList(data.tiebreak_rounds, 20) &&
+             isValidList(data.tiebreak_ballots, 6000) &&
+             isValidList(data.tiebreak_submissions, 500);
+    }
+
+    function isValidInitialPoll(data) {
+      return (
+        data.is_demo == 0 &&
+        data.status == 'proposals' &&
+        data.songs.size() == 0 &&
+        data.ballots.size() == 0 &&
+        data.tiebreak_rounds.size() == 0 &&
+        data.tiebreak_ballots.size() == 0 &&
+        data.tiebreak_submissions.size() == 0
+      ) || (
+        data.is_demo == 1 &&
+        data.status in ['proposals', 'voting', 'completed']
+      );
+    }
+
+    function isValidStatusTransition(prevStatus, nextStatus) {
+      return (prevStatus == 'proposals' && nextStatus in ['proposals', 'voting']) ||
+             (prevStatus == 'voting' && nextStatus in ['voting', 'tiebreak_pending', 'completed']) ||
+             (prevStatus == 'tiebreak_pending' && nextStatus in ['tiebreak_pending', 'tiebreak', 'completed']) ||
+             (prevStatus == 'tiebreak' && nextStatus in ['tiebreak', 'tiebreak_pending', 'completed']);
+    }
+
+    function isPhaseDataLockedProperly(prevStatus, nextData) {
+      return (
+        prevStatus == 'proposals' &&
+        nextData.ballots.size() == 0 &&
+        nextData.tiebreak_rounds.size() == 0 &&
+        nextData.tiebreak_ballots.size() == 0 &&
+        nextData.tiebreak_submissions.size() == 0
+      ) || (
+        prevStatus == 'voting' &&
+        areImmutableFieldsUnchanged(['songs'])
+      ) || (
+        prevStatus in ['tiebreak_pending', 'tiebreak'] &&
+        areImmutableFieldsUnchanged(['songs', 'ballots'])
+      );
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    match /polls/{slug} {
+      // Share-by-link individual poll reads; bounded list queries to prevent unbounded scraping
+      allow get: if true;
+      allow list: if request.query.limit != null &&
+                     request.query.limit > 0 &&
+                     request.query.limit <= 25;
+
+      // New polls must match exact schema and valid initial state
+      allow create: if isValidPoll(request.resource.data, slug) &&
+                       isValidInitialPoll(request.resource.data);
+
+      // Active polls may advance atomically; completed polls are permanently frozen
+      allow update: if resource.data.status != 'completed' &&
+                       isValidPoll(request.resource.data, slug) &&
+                       areImmutableFieldsUnchanged(pollImmutableFields()) &&
+                       isValidStatusTransition(resource.data.status, request.resource.data.status) &&
+                       isPhaseDataLockedProperly(resource.data.status, request.resource.data);
+
+      // Polls are never deletable from clients
+      allow delete: if false;
+    }
+
+    // Default deny for all other paths and subcollections
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

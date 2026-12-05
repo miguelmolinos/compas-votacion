@@ -44,7 +44,7 @@ jobs:
       - name: Build web assets for Capacitor
         env:
           VITE_API_BASE_URL: ${{ github.event.inputs.api_base_url || vars.VITE_API_BASE_URL || '' }}
-          VITE_PUBLIC_WEB_URL: ${{ github.event.inputs.api_base_url || vars.VITE_PUBLIC_WEB_URL || '' }}
+          VITE_PUBLIC_WEB_URL: ${{ github.event.inputs.api_base_url || vars.VITE_PUBLIC_WEB_URL || 'https://miguelmolinos.github.io/compas-votacion' }}
         run: npm run build && npx cap sync android
       - name: Build Debug APK & Release AAB
         working-directory: android
