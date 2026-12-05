@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { isLocalOfflineMode } from './api.js'
 import Header from './components/Header.jsx'
 import HomeView from './components/HomeView.jsx'
 import PollView from './components/PollView.jsx'
@@ -111,7 +112,7 @@ export default function App() {
             <strong>Compás</strong> · Votación ciega, sin autovoto y con auditoría verificable para bandas.
           </span>
           <span className="mono" style={{ fontSize: '0.76rem' }}>
-            Persistencia SQLite · Sin registro
+            {isLocalOfflineMode() ? 'Modo local en dispositivo · Sin registro' : 'Persistencia SQLite · Sin registro'}
           </span>
         </div>
       </footer>

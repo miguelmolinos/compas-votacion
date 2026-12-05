@@ -1,6 +1,6 @@
-import { Check, Copy, ExternalLink, Mail, MessageCircle, Share2 } from 'lucide-react'
+import { Check, Copy, ExternalLink, Mail, MessageCircle, Share2, Smartphone } from 'lucide-react'
 import { useState } from 'react'
-import { getPublicWebOrigin } from '../api.js'
+import { getPublicWebOrigin, isLocalOfflineMode } from '../api.js'
 import { isNativeApp, shareNative } from '../native.js'
 
 export default function ShareBar({
@@ -10,6 +10,7 @@ export default function ShareBar({
   onOpenResults,
 }) {
   const [copied, setCopied] = useState(false)
+  const localMode = isLocalOfflineMode()
 
   const origin = getPublicWebOrigin()
   const path = mode === 'results' ? `/r/${slug}` : `/v/${slug}`
@@ -50,6 +51,38 @@ export default function ShareBar({
 
   const canNativeShare =
     isNativeApp() || (typeof navigator !== 'undefined' && typeof navigator.share === 'function')
+
+  if (localMode) {
+    return (
+      <div className="share-box" role="region" aria-label="Modo local en dispositivo">
+        <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.6rem', minWidth: 0, flex: 1 }}>
+          <Smartphone size={17} style={{ flexShrink: 0, color: 'var(--accent)', marginTop: 2 }} />
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
+            <span style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--ink-primary)' }}>
+              Modo local en este teléfono (sin servidor externo)
+            </span>
+            <span style={{ fontSize: '0.78rem', color: 'var(--ink-secondary)' }}>
+              Esta votación se guarda en tu dispositivo: puedes probar todo el flujo o pasar el móvil en el ensayo. Para compartir enlaces con otros teléfonos, configura el servidor HTTPS en <code>VITE_API_BASE_URL</code>.
+            </span>
+          </div>
+        </div>
+
+        {mode === 'participate' && onOpenResults && (
+          <div className="row-wrap">
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={onOpenResults}
+              title="Abrir vista de resultados"
+            >
+              <ExternalLink size={14} />
+              Ver resultados
+            </button>
+          </div>
+        )}
+      </div>
+    )
+  }
 
   return (
     <div className="share-box" role="region" aria-label="Enlace compartible">
