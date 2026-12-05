@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: compas-votacion
+    runtime: node
+    plan: starter
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: COMPAS_DB_PATH
+        value: /var/data/compas.sqlite
+      - key: ALLOWED_ORIGINS
+        value: "*"
+    disk:
+      name: compas-sqlite-data
+      mountPath: /var/data
+      sizeGB: 1

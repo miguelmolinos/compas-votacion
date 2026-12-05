@@ -1,0 +1,35 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+
+# Runtime SQLite database
+data/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+
+# Environment & secrets
+.env
+.env.local
+.env.*.local
+*.keystore
+*.jks
+*.p12
+*.mobileprovision
+key.properties
+
+# Native build caches
+android/.gradle/
+android/app/build/
+android/build/
+android/local.properties
+ios/App/Pods/
+ios/App/build/
+ios/DerivedData/
+
+# OS & Editors
+.DS_Store
+Thumbs.db
+*.log

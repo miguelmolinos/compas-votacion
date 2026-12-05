@@ -1,0 +1,63 @@
+name: CI & Mobile Builds (Web + Android)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      api_base_url:
+        description: 'URL pública HTTPS del backend (ej. https://compas-votacion.onrender.com)'
+        required: false
+        default: ''
+
+jobs:
+  test-and-web-build:
+    name: Tests & Web Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+
+  android-build:
+    name: Build Android APK & Google Play AAB
+    needs: test-and-web-build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+      - run: npm ci
+      - name: Build web assets for Capacitor
+        env:
+          VITE_API_BASE_URL: ${{ github.event.inputs.api_base_url || vars.VITE_API_BASE_URL || '' }}
+          VITE_PUBLIC_WEB_URL: ${{ github.event.inputs.api_base_url || vars.VITE_PUBLIC_WEB_URL || '' }}
+        run: npm run build && npx cap sync android
+      - name: Build Debug APK & Release AAB
+        working-directory: android
+        run: |
+          chmod +x ./gradlew
+          ./gradlew assembleDebug bundleRelease
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: compas-android-debug-apk
+          path: android/app/build/outputs/apk/debug/*.apk
+      - name: Upload Google Play AAB artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: compas-google-play-aab
+          path: android/app/build/outputs/bundle/release/*.aab
